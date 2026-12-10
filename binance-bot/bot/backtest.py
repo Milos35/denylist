@@ -29,7 +29,7 @@ class Trade:
     exit_time: pd.Timestamp
     entry_price: float
     exit_price: float
-    reason: str          # "signal" | "stop" | "end"
+    reason: str          # "signal" | "stop" | "tp" | "end"
     pnl_usdt: float      # neto, posle provizija
     fees_usdt: float
 
@@ -51,6 +51,7 @@ class Result:
             "fees": float(sum(t.fees_usdt for t in self.trades)),
             "avg_trade_pct": float(pnls.mean() / self.stake) if len(pnls) else float("nan"),
             "stops": sum(1 for t in self.trades if t.reason == "stop"),
+            "tps": sum(1 for t in self.trades if t.reason == "tp"),
             "max_dd_usdt": dd_usdt,
             "max_dd_pct": dd_pct,
             "exposure": self.bars_in_position / max(len(self.equity), 1),
@@ -85,6 +86,8 @@ def _make_trade(entry_time, exit_time, entry_px, exit_px, qty, stake, fee, reaso
 def run_backtest(df: pd.DataFrame, signals: np.ndarray, *, start: int = 0,
                  end: int | None = None,
                  stop_loss_pct: float = config.STOP_LOSS_PCT,
+                 take_profit_pct: float | None = None,
+                 exit_on_signal: bool = True,
                  fee_rate: float = config.FEE_RATE,
                  slippage: float = 0.0,
                  stake: float = config.MAX_TRADE_USDT) -> Result:
@@ -104,6 +107,7 @@ def run_backtest(df: pd.DataFrame, signals: np.ndarray, *, start: int = 0,
     in_pos = False
     pending = 0
     qty = entry_px = stop_px = 0.0
+    tp_px = float("inf")
     entry_i = 0
     bars_in = 0
 
@@ -113,6 +117,7 @@ def run_backtest(df: pd.DataFrame, signals: np.ndarray, *, start: int = 0,
             entry_px = o[i] * (1 + slippage)
             qty = stake * (1 - fee) / entry_px
             stop_px = entry_px * (1 - stop_loss_pct)
+            tp_px = entry_px * (1 + take_profit_pct) if take_profit_pct else float("inf")
             in_pos = True
             entry_i = i
         elif pending == -1 and in_pos:
@@ -130,6 +135,13 @@ def run_backtest(df: pd.DataFrame, signals: np.ndarray, *, start: int = 0,
             trades.append(t)
             realized += t.pnl_usdt
             in_pos = False
+        # take-profit: ako sveća dotakne i stop i TP, konzervativno važi stop
+        elif in_pos and h[i] >= tp_px:
+            t = _make_trade(idx[entry_i], idx[i], entry_px, tp_px * (1 - slippage),
+                            qty, stake, fee, "tp")
+            trades.append(t)
+            realized += t.pnl_usdt
+            in_pos = False
 
         # 3) vrednost "računa" na zatvaranju sveće
         if in_pos:
@@ -142,7 +154,7 @@ def run_backtest(df: pd.DataFrame, signals: np.ndarray, *, start: int = 0,
         s = sig[i]
         if s == 1 and not in_pos:
             pending = 1
-        elif s == -1 and in_pos:
+        elif s == -1 and in_pos and exit_on_signal:
             pending = -1
 
     if in_pos:  # na kraju podataka zatvori otvorenu poziciju po poslednjem zatvaranju
@@ -178,26 +190,26 @@ TRAIN_FRACTION = 0.6
 STRESS_SLIPPAGE = 0.0005  # dodatnih 0.05% po strani
 
 
-def _row(label, trades, win, net, avg, pf, stops, dd, expo) -> str:
-    return (f"{label:<26}{trades:>7}{win:>8}{net:>11}{avg:>9}{pf:>7}"
-            f"{stops:>9}{dd:>18}{expo:>12}")
+def _row(label, trades, win, net, avg, pf, stops, tps, dd, expo) -> str:
+    return (f"{label:<40}{trades:>7}{win:>8}{net:>11}{avg:>9}{pf:>7}"
+            f"{stops:>9}{tps:>5}{dd:>18}{expo:>12}")
 
 
 _HEADER = _row("", "trejd.", "win", "neto USDT", "prosek", "PF",
-               "stopova", "max pad USDT (%)", "u poziciji")
+               "stopova", "TP", "max pad USDT (%)", "u poziciji")
 
 
 def _fmt(label: str, m: dict) -> str:
     pf = m["profit_factor"]
     return _row(label, m["trades"], f"{m['win_rate'] * 100:.1f}%", f"{m['net_pnl']:.2f}",
                 f"{m['avg_trade_pct'] * 100:.2f}%",
-                "inf" if pf == float("inf") else f"{pf:.2f}", m["stops"],
+                "inf" if pf == float("inf") else f"{pf:.2f}", m["stops"], m["tps"],
                 f"{m['max_dd_usdt']:.2f} ({m['max_dd_pct'] * 100:.1f}%)",
                 f"{m['exposure'] * 100:.0f}%")
 
 
 def _fmt_bh(label: str, b: dict) -> str:
-    return _row(label, "-", "-", f"{b['net_pnl']:.2f}", "-", "-", "-",
+    return _row(label, "-", "-", f"{b['net_pnl']:.2f}", "-", "-", "-", "-",
                 f"{b['max_dd_usdt']:.2f} ({b['max_dd_pct'] * 100:.1f}%)", "100%")
 
 
