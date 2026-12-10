@@ -117,6 +117,28 @@ def load_klines(symbol: str, interval: str, since: str, refresh: bool = False,
     return df[_PRICE_COLS]
 
 
+def fetch_recent(symbol: str, interval: str, limit: int = 500) -> pd.DataFrame:
+    """Poslednjih `limit` ZATVORENIH svećica (javni endpoint, bez ključeva).
+
+    Kolone: open_time, close_time (ms) + open/high/low/close/volume; indeks je
+    UTC vreme otvaranja sveće.
+    """
+    with requests.Session() as session:
+        rows = _get(session, {"symbol": symbol, "interval": interval, "limit": limit})
+    df = _to_frame(rows)
+    df = df[df["close_time"] < int(time.time() * 1000)]  # odbaci tekuću (nezatvorenu)
+    df.index = pd.to_datetime(df["open_time"], unit="ms", utc=True)
+    df.index.name = "time"
+    return df
+
+
+class MarketFeed:
+    """Izvor svećica za bota (u testovima se menja lažnim)."""
+
+    def closed_candles(self, symbol: str, interval: str, limit: int) -> pd.DataFrame:
+        return fetch_recent(symbol, interval, limit)
+
+
 def resample_ohlc(df: pd.DataFrame, rule: str) -> pd.DataFrame:
     """Agregira svećice u veći interval (npr. 1h -> 4h); samo kompletne grupe."""
     step = df.index.to_series().diff().mode().iloc[0]

@@ -6,7 +6,7 @@
 # Runtime podaci
 trades.log
 trades.log.*
-state.json
+state*.json
 data/
 
 # Python

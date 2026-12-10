@@ -34,10 +34,22 @@ FEE_RATE = 0.001               # 0.1% provizija po strani (koristi backtest)
 # Samo spot. Nema leverage-a, futures-a, margin-a, withdraw-a ni transfera.
 
 # --- Tržište i strategija (EMA crossover) ------------------------------------
+# Izbor zasnovan na backtestu (`python main.py research`): 4h je jedini interval
+# koji je na neviđenim podacima ostao blizu nule/pozitivan, 1h nije. Backtest NE
+# garantuje buduću zaradu.
 SYMBOLS = ["BTCUSDT"]
-INTERVAL = "1h"
+INTERVAL = "4h"
 EMA_FAST = 20
 EMA_SLOW = 50
+TREND_FILTER_PERIOD = None     # npr. 200 = kupuj samo iznad EMA200 (u testu nije pomoglo)
+TAKE_PROFIT_PCT = 0.06         # +6%; šalje se u OCO nalogu zajedno sa stop-lossom (obavezno)
+EXIT_ON_SIGNAL = True          # izlaz i na obrnuti presek EMA (otkazuje OCO + market prodaja)
+
+# --- Izvršavanje -------------------------------------------------------------
+POLL_SECONDS = 60              # koliko često bot proverava tržište i pozicije
+KLINES_LIMIT = 500             # broj svećica za računanje EMA
+MAX_SIGNAL_AGE_MIN = 15        # signal stariji od ovoga se ignoriše (npr. posle restarta)
+MAX_CONSECUTIVE_ERRORS = 5     # posle toliko uzastopnih neočekivanih grešaka bot staje
 
 # --- Fajlovi -----------------------------------------------------------------
 LOG_FILE = "trades.log"
@@ -53,5 +65,11 @@ def validate() -> None:
     assert MAX_OPEN_POSITIONS >= 1, "MAX_OPEN_POSITIONS mora biti >= 1"
     assert 0 <= FEE_RATE < 0.01, "FEE_RATE izgleda pogrešno"
     assert EMA_FAST < EMA_SLOW, "EMA_FAST mora biti manji od EMA_SLOW"
+    assert TAKE_PROFIT_PCT is not None and TAKE_PROFIT_PCT > STOP_LOSS_PCT, \
+        "TAKE_PROFIT_PCT mora biti postavljen i veći od STOP_LOSS_PCT (OCO nalog)"
+    assert INTERVAL in ("1h", "2h", "4h", "6h", "12h", "1d"), "nepodržan INTERVAL"
+    assert POLL_SECONDS >= 10, "POLL_SECONDS < 10 bi nepotrebno opterećivao API"
+    assert KLINES_LIMIT >= max(EMA_SLOW, TREND_FILTER_PERIOD or 0) * 3, \
+        "KLINES_LIMIT je premali za stabilne EMA vrednosti"
     assert SYMBOLS, "SYMBOLS ne sme biti prazno"
     assert all(s.endswith("USDT") for s in SYMBOLS), "Samo USDT spot parovi"
