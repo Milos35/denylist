@@ -1,0 +1,17 @@
+# Tajne - NIKAD u git
+.env
+.env.*
+!.env.example
+
+# Runtime podaci
+trades.log
+trades.log.*
+state.json
+data/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/

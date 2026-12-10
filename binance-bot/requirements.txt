@@ -1,0 +1,4 @@
+python-binance>=1.0.19
+python-dotenv>=1.0.0
+pandas>=2.0.0
+pytest>=8.0.0
